@@ -196,6 +196,21 @@ Clippy is clean, `--all-targets` included, and stays that way. Boxed callback fi
 module-local `type` alias rather than a `type_complexity` warning. The one `#[allow]` is
 `reversed_empty_ranges` on the `clamp_range("abc", &(2..1))` test in `crates/ui/src/input/mod.rs`.
 
+## Local installs
+
+This fork is built and installed on Windows one way, always:
+
+1. `cargo build --release --package sonora`
+2. `packaging/windows/build-installer.ps1 -Version <version>` (needs Inno Setup 6)
+3. Run the produced `dist/Sonora-Setup.exe`, which upgrades the installed Sonora in place
+
+The installer reuses Sonora's Inno Setup `AppId`, so running it **replaces** whatever Sonora is
+installed, WinGet's included, in `%LOCALAPPDATA%\Programs\Sonora`. That is intended. Never install a
+local build any other way: never run `target/release/sonora.exe` from the checkout and never
+`cargo install`, since both leave the installed copy in place while sharing its profile
+(`%APPDATA%\sonora` and `%LOCALAPPDATA%\sonora`). Pass `-Version` explicitly and keep
+`Cargo.toml`'s version in step, so WinGet does not offer to "upgrade" the copy back to a release.
+
 ## Patching gpui
 
 `gpui` comes from the `sonorahq/gpui` fork, pinned by `rev`. To change it, clone the fork into
