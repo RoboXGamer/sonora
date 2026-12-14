@@ -1323,11 +1323,12 @@ pub(super) struct Wrapped {
     /// Whether the line reads right to left, which sets the side its karaoke fill starts from.
     pub(super) rtl: bool,
     /// Where each row may be cut for its letters to rise on their own, as the offset of every
-    /// letter from the row's reading start and the fragment it belongs to. A right-to-left row
-    /// is cut only between fragments, since its letters are not measured one by one.
+    /// letter from the row's reading start and the fragment it belongs to. A right-to-left row, or
+    /// one whose script shapes its letters together, is cut only between fragments, since its
+    /// letters are not measured one by one.
     pub(super) cells: Vec<Vec<(Pixels, usize)>>,
-    /// The text of every cell in `cells`, a letter with its combining marks or, in a
-    /// right-to-left row, a whole fragment.
+    /// The text of every cell in `cells`, a letter with its combining marks or, in a row cut only
+    /// between fragments, a whole fragment.
     pub(super) letters: Vec<Vec<SharedString>>,
 }
 
@@ -1369,9 +1370,11 @@ pub(super) fn lyrics_wrap_rows(
             .collect::<String>(),
     );
     let plan = Wrapped::unmeasured(parts, right_to_left(&whole));
-    let (widths, marks) = match has_right_to_left(&whole) {
+    let (widths, marks) = match has_right_to_left(&whole) || joined_letters(&whole) {
         // right-to-left text sits left of what follows it, so positions along the shaped line no
-        // longer measure a fragment: each is shaped on its own instead, and cut only at its ends
+        // longer measure a fragment: each is shaped on its own instead, and cut only at its ends.
+        // A script that shapes its letters together is measured the same way, since a letter cut
+        // out of such a line and drawn on its own loses the marks and joins of its neighbours.
         true => parts
             .iter()
             .map(|(text, _)| {
@@ -1999,6 +2002,28 @@ pub(super) fn has_right_to_left(text: &str) -> bool {
     })
 }
 
+/// Whether any letter of `text` belongs to a script that shapes its letters together, as the Indic
+/// scripts, Thai and Khmer do. A karaoke row is drawn a letter at a time, which falls apart on such
+/// a script: a vowel sign cut from its consonant loses it, and the pair draws as a dotted circle.
+/// A line that holds one is measured and drawn by its words instead.
+fn joined_letters(text: &str) -> bool {
+    text.chars().any(|letter| {
+        matches!(
+            letter,
+            // Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam,
+            // Sinhala, Thai, Lao, Tibetan, Myanmar and the scripts around them
+            '\u{0900}'..='\u{109F}'
+                | '\u{1700}'..='\u{17FF}'
+                | '\u{1900}'..='\u{1CFF}'
+                // Hangul jamo, which only shape into a syllable together
+                | '\u{1100}'..='\u{11FF}'
+                // Devanagari extended, and the Javanese and Sundanese blocks beside it
+                | '\u{A8E0}'..='\u{A8FF}'
+                | '\u{A980}'..='\u{A9DF}'
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -2009,9 +2034,9 @@ mod tests {
 
     use super::{
         active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
-        karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed, line_row,
-        lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade, primary_karaoke_visible,
-        wrap_fragment_widths,
+        joined_letters, karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed,
+        line_row, lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade,
+        primary_karaoke_visible, wrap_fragment_widths,
     };
 
     fn secs(at: u64) -> Duration {
@@ -2121,6 +2146,19 @@ mod tests {
 
         assert_eq!(glyph_start(&glyphs, 1, 5, px(30.)), px(10.));
         assert_eq!(glyph_start(&glyphs, 2, 5, px(30.)), px(10.));
+    }
+
+    #[test]
+    fn a_script_that_shapes_its_letters_together_is_drawn_by_its_words() {
+        // a karaoke row draws a letter at a time, which shows a vowel sign cut from its consonant
+        // as a dotted circle, so a line of such a script is cut only between its words
+        assert!(joined_letters("लम्हों"));
+        assert!(joined_letters("सांसें"));
+        assert!(joined_letters("สวัสดี"));
+        assert!(joined_letters("ជំរាបសួរ"));
+        assert!(!joined_letters("drowning in the night"));
+        assert!(!joined_letters("東京の夜"));
+        assert!(!joined_letters("Привет"));
     }
 
     #[test]
